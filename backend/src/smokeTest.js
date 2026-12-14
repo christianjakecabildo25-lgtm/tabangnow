@@ -177,6 +177,115 @@ async function main() {
   r = await call('GET', '/notifications', donorToken);
   const dTitles = ((r.data && r.data.notifications) || []).map((n) => n.title);
   check('T35', 'Donor received a "Donation received" alert', 200, r.status, dTitles.includes('Donation received'));
+
+    // ---- Administrator tools ----
+  r = await call('GET', '/auth/me', orgToken);
+  const myOrgId = r.data && r.data.organization && r.data.organization._id;
+  r = await call('POST', '/auth/login', null, { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD });
+  const adminId = r.data && r.data.user && r.data.user._id;
+
+  r = await call('GET', '/admin/users', donorToken);
+  check('T36', 'Donor tries to list users', 403, r.status);
+
+  r = await call('GET', `/admin/users?role=donor&q=${encodeURIComponent(donorEmail)}`, adminToken);
+  const found = ((r.data && r.data.users) || []).find((u) => u.email === donorEmail);
+  check('T37', 'Admin finds the donor in the user list', 200, r.status, !!found);
+  const donorId = found && found._id;
+
+  r = await call('POST', '/admin/users', adminToken, { name: 'Second Admin', email: `smoke.admin.${stamp}@example.com`, password: '123' });
+  check('T38', 'Create an admin with a 3-character password', 422, r.status);
+
+  r = await call('POST', '/admin/users', donorToken, { name: 'Sneaky', email: `sneaky.${stamp}@example.com`, password: pass });
+  check('T39', 'Donor tries to create an admin', 403, r.status);
+
+  r = await call('PATCH', `/admin/organizations/${myOrgId}/suspend`, adminToken, {});
+  check('T40', 'Suspend an organization without a reason', 422, r.status);
+
+  r = await call('PATCH', `/admin/organizations/${myOrgId}/suspend`, adminToken, { reason: 'Smoke test suspension' });
+  check('T41', 'Suspend a verified organization', 200, r.status, r.data && r.data.organization && r.data.organization.status === 'suspended');
+
+  r = await call('POST', '/needs', orgToken, {
+    title: `Blocked ${stamp}`, category: 'food', itemName: 'Rice', unit: 'kg', quantityRequested: 5, deadline: future,
+  });
+  check('T42', 'Suspended organization tries to post a need', 403, r.status);
+
+  r = await call('PATCH', `/admin/organizations/${myOrgId}/reinstate`, adminToken);
+  check('T43', 'Reinstate the organization', 200, r.status, r.data && r.data.organization && r.data.organization.status === 'verified');
+
+  r = await call('PATCH', `/admin/organizations/${myOrgId}/reinstate`, adminToken);
+  check('T44', 'Reinstate an organization that is not suspended', 409, r.status);
+
+  r = await call('PATCH', `/admin/users/${adminId}/active`, adminToken, { isActive: false });
+  check('T45', 'Admin tries to deactivate their own account', 409, r.status);
+
+  r = await call('PATCH', `/admin/users/${donorId}/active`, adminToken, { isActive: false });
+  check('T46', 'Deactivate the donor', 200, r.status, r.data && r.data.user && r.data.user.isActive === false);
+
+  r = await call('GET', '/auth/me', donorToken);
+  check('T47', 'Deactivated donor tries to use an old token', 401, r.status);
+
+  r = await call('POST', '/auth/login', null, { email: donorEmail, password: pass });
+  check('T48', 'Deactivated donor tries to log in', 401, r.status);
+
+  r = await call('PATCH', `/admin/users/${donorId}/active`, adminToken, { isActive: true });
+  check('T49', 'Reactivate the donor', 200, r.status, r.data && r.data.user && r.data.user.isActive === true);
+
+  r = await call('PATCH', `/admin/users/${donorId}/password`, adminToken, { newPassword: 'short' });
+  check('T50', 'Reset a password to a 5-character one', 422, r.status);
+
+  const newPass = 'Reset12345';
+  r = await call('PATCH', `/admin/users/${donorId}/password`, adminToken, { newPassword: newPass });
+  check('T51', 'Admin resets the donor password', 200, r.status);
+
+  r = await call('POST', '/auth/login', null, { email: donorEmail, password: pass });
+  check('T52', 'Login with the old password after the reset', 401, r.status);
+
+  r = await call('POST', '/auth/login', null, { email: donorEmail, password: newPass });
+  check('T53', 'Login with the new password after the reset', 200, r.status, !!(r.data && r.data.token));
+  const donorToken2 = r.data && r.data.token;
+
+  r = await call('GET', `/admin/needs?q=${encodeURIComponent(title)}`, adminToken);
+  const foundNeed = ((r.data && r.data.needs) || []).find((n) => n.title === title);
+  check('T54', 'Admin finds the smoke need in the all-needs list', 200, r.status, !!foundNeed);
+  const adminNeedId = foundNeed && foundNeed._id;
+
+  r = await call('PATCH', `/admin/needs/${adminNeedId}/close`, adminToken, {});
+  check('T55', 'Close a need without a reason', 422, r.status);
+
+  r = await call('PATCH', `/admin/needs/${adminNeedId}/close`, adminToken, { reason: 'Smoke test takedown' });
+  check('T56', 'Admin closes a need', 200, r.status, r.data && r.data.need && r.data.need.status === 'closed');
+
+  r = await call('PATCH', `/admin/needs/${adminNeedId}/close`, adminToken, { reason: 'Smoke test takedown' });
+  check('T57', 'Close a need that is already closed', 409, r.status);
+
+  r = await call('GET', '/admin/pledges', adminToken);
+  check('T58', 'Admin lists all pledges', 200, r.status, Array.isArray(r.data && r.data.pledges));
+
+  r = await call('GET', '/admin/reports', adminToken);
+  const row = ((r.data && r.data.rows) || []).find((x) => String(x.organizationId) === String(myOrgId));
+  check('T59', 'Report has a row for the smoke organization', 200, r.status, !!row && row.pledges >= 1);
+
+  r = await call('GET', '/admin/reports/audit.csv', adminToken);
+  check('T60', 'Audit trail CSV export', 200, r.status);
+
+  r = await call('GET', '/admin/reports', orgToken);
+  check('T61', 'Organization tries to read the admin reports', 403, r.status);
+
+  r = await call('POST', '/admin/announcements', orgToken, { audience: 'all', title: 'Hello', body: 'Hello everyone' });
+  check('T62', 'Organization tries to send an announcement', 403, r.status);
+
+  const ann = `Smoke notice ${stamp}`;
+  r = await call('POST', '/admin/announcements', adminToken, { audience: 'donor', title: ann, body: 'Testing the announcement.' });
+  check('T63', 'Admin sends an announcement to donors', 201, r.status, r.data && r.data.recipients >= 1);
+
+  r = await call('GET', '/notifications', donorToken2);
+  const annTitles = ((r.data && r.data.notifications) || []).map((n) => n.title);
+  check('T64', 'Donor received the announcement', 200, r.status, annTitles.includes(ann));
+
+  r = await call('GET', '/audit?entityType=organization&limit=100', adminToken);
+  const orgActions = ((r.data && r.data.logs) || []).map((l) => l.action);
+  check('T65', 'Audit trail recorded suspend and reinstate', 200, r.status,
+    orgActions.includes('organization.suspended') && orgActions.includes('organization.reinstated'));
 }
 
 main()

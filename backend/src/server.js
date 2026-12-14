@@ -5,7 +5,9 @@ const cors = require('cors');
 const helmet = require('helmet');
 const { sanitize, notFound, errorHandler } = require('./middleware/common');
 
+
 const app = express();
+const PORT = process.env.PORT || 5000;
 app.use(helmet());
 app.use(cors());
 app.use(express.json({ limit: '100kb' }));
@@ -21,12 +23,11 @@ app.use('/api/v1', require('./routes/pledges'));
 app.use('/api/v1/audit', require('./routes/audit'));
 app.use('/api/v1/notifications', require('./routes/notifications'));
 app.use('/api/v1/dashboard', require('./routes/dashboard'));
+app.use('/api/v1/admin', require('./routes/admin'));
 
 // These two must stay last
 app.use(notFound);
 app.use(errorHandler);
-
-const PORT = process.env.PORT || 5000;
 
 const missing = ['MONGO_URI', 'JWT_SECRET'].filter((k) => !process.env[k]);
 if (missing.length) {

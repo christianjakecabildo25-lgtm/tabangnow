@@ -12,10 +12,11 @@ const organizationSchema = new mongoose.Schema(
     contactNumber: { type: String, trim: true, maxlength: 30 },
     description: { type: String, trim: true, maxlength: 1000 },
     representative: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    status: { type: String, enum: ['pending', 'verified', 'rejected'], default: 'pending', index: true },
+    status: { type: String, enum: ['pending', 'verified', 'rejected', 'suspended'], default: 'pending', index: true },
     verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     verifiedAt: { type: Date, default: null },
     rejectionReason: { type: String, trim: true, maxlength: 500, default: '' },
+    suspensionReason: { type: String, trim: true, maxlength: 500, default: '' },
   },
   { timestamps: true }
 );
